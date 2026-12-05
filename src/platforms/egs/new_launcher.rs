@@ -193,7 +193,10 @@ mod tests {
         // GAME_B is still downloading its first install, GAME_D is a macOS install
         assert_eq!(ids, vec!["GAME_A", "GAME_C"]);
         // GAME_A has a later snapshot with an update in progress; it is still playable
-        assert_eq!(installations[0].version.as_deref(), Some("1.1.0"));
+        assert_eq!(
+            installations.first().unwrap().version.as_deref(),
+            Some("1.1.0")
+        );
     }
 
     #[test]
@@ -221,7 +224,7 @@ mod tests {
             .map(|r| to_manifest_item(r, &titles))
             .collect();
 
-        let fortnite = &items[0];
+        let fortnite = items.first().unwrap();
         assert_eq!(fortnite.display_name, "Fortnite");
         assert_eq!(fortnite.app_name, "Fortnite");
         assert_eq!(fortnite.catalog_namespace, "fn");
@@ -236,7 +239,8 @@ mod tests {
         );
 
         // No title in the catalog cache: fall back to the AppName
-        let unknown = &items[1];
+        assert_eq!(items.len(), 2);
+        let unknown = items.last().unwrap();
         assert_eq!(unknown.display_name, "LorikeetStaging");
     }
 
