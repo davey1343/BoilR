@@ -8,6 +8,8 @@ pub struct EpicPaths {
 }
 
 /// Locations of the rebuilt, per-user Epic Games Launcher (October 2026 onwards).
+/// Only looked for on Windows.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 #[derive(Clone, Debug)]
 pub struct NewLauncherPaths {
     pub(crate) launcher_path: PathBuf,
