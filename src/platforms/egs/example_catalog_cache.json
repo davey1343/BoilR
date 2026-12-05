@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "locale": "en-US",
+  "items": {
+    "4fe75bbc5a674f4f9b356b5c90567da5": {
+      "item": {
+        "id": "4fe75bbc5a674f4f9b356b5c90567da5",
+        "namespace": "fn",
+        "title": "Fortnite",
+        "developer": "Epic Games",
+        "itemType": "DURABLE",
+        "status": "ACTIVE"
+      },
+      "expiresAt": 1796488970372,
+      "cachedAt": 1796487170372
+    },
+    "8a7a5f19c5bd4a1d9c1ef34d0ab2a3a1": {
+      "item": {
+        "id": "8a7a5f19c5bd4a1d9c1ef34d0ab2a3a1",
+        "namespace": "ns3",
+        "title": "Manifold Garden"
+      },
+      "expiresAt": 1796488970372,
+      "cachedAt": 1796487170372
+    },
+    "ffffffffffffffffffffffffffffffff": {
+      "item": null,
+      "expiresAt": 1796488970372,
+      "cachedAt": 1796487170372
+    }
+  }
+}

@@ -8,45 +8,71 @@ use std::path::{Path, PathBuf};
 pub(crate) fn get_egs_manifests(
     settings: &EpicGamesLauncherSettings,
 ) -> eyre::Result<Vec<ManifestItem>> {
-    let locations = super::get_locations();
-    match locations {
-        Some(locations) => {
-            let manifest_dir_path = locations.manifest_folder_path;
-            let manifest_dir_result = std::fs::read_dir(&manifest_dir_path);
+    let legacy_locations = super::get_locations();
+    let new_locations = super::get_new_launcher_locations();
+    if legacy_locations.is_none() && new_locations.is_none() {
+        return Err(eyre::format_err!("Manifests not found"));
+    }
 
-            match manifest_dir_result {
-                Ok(manifest_dir) => {
-                    let mut manifests: Vec<ManifestItem> = manifest_dir
+    let mut manifests: Vec<ManifestItem> = vec![];
+
+    // Legacy, machine-wide launcher: one .item manifest per game
+    if let Some(locations) = legacy_locations {
+        let manifest_dir_path = locations.manifest_folder_path;
+        match std::fs::read_dir(&manifest_dir_path) {
+            Ok(manifest_dir) => {
+                manifests.extend(
+                    manifest_dir
                         .filter_map(|dir| dir.ok())
                         .filter_map(|dir| {
                             get_manifest_item(dir, locations.compat_folder_path.clone())
                         })
-                        .filter(is_game_installed)
-                        .filter(is_game_launchable)
-                        .collect();
-
-                    manifests.sort_by_key(|m| m.dedupe_key());
-                    manifests.dedup_by_key(|m| m.dedupe_key());
-                    for manifest in &mut manifests {
-                        manifest.launcher_path = Some(locations.launcher_path.clone());
-                        manifest.compat_folder = locations.compat_folder_path.clone();
-                        if settings.safe_launch.contains(&manifest.display_name)
-                            || settings.safe_launch.contains(&manifest.get_key())
-                        {
-                            manifest.safe_launch = true;
-                        }
-                    }
-                    Ok(manifests)
-                }
-                Err(err) => Err(eyre::format_err!(
+                        .map(|mut manifest| {
+                            manifest.launcher_path = Some(locations.launcher_path.clone());
+                            manifest.compat_folder = locations.compat_folder_path.clone();
+                            manifest
+                        }),
+                );
+            }
+            Err(err) if new_locations.is_none() => {
+                return Err(eyre::format_err!(
                     "Could not read dir at: {:?} error: {:?}",
                     manifest_dir_path,
                     err
-                )),
+                ));
             }
+            Err(_) => {}
         }
-        None => Err(eyre::format_err!("Manifests not found")),
     }
+
+    // New per-user launcher: installations.jsonl
+    if let Some(locations) = new_locations {
+        manifests.extend(
+            super::get_new_launcher_manifests(&locations.data_dir)
+                .into_iter()
+                .map(|mut manifest| {
+                    manifest.launcher_path = Some(locations.launcher_path.clone());
+                    manifest
+                }),
+        );
+    }
+
+    let mut manifests: Vec<ManifestItem> = manifests
+        .into_iter()
+        .filter(is_game_installed)
+        .filter(is_game_launchable)
+        .collect();
+
+    manifests.sort_by_key(|m| m.dedupe_key());
+    manifests.dedup_by_key(|m| m.dedupe_key());
+    for manifest in &mut manifests {
+        if settings.safe_launch.contains(&manifest.display_name)
+            || settings.safe_launch.contains(&manifest.get_key())
+        {
+            manifest.safe_launch = true;
+        }
+    }
+    Ok(manifests)
 }
 
 fn is_game_installed(manifest: &ManifestItem) -> bool {

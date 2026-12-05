@@ -7,6 +7,15 @@ pub struct EpicPaths {
     pub(crate) manifest_folder_path: PathBuf,
 }
 
+/// Locations of the rebuilt, per-user Epic Games Launcher (October 2026 onwards).
+#[derive(Clone, Debug)]
+pub struct NewLauncherPaths {
+    pub(crate) launcher_path: PathBuf,
+    /// `%LOCALAPPDATA%\com.epicgames.eglv2`
+    pub(crate) data_dir: PathBuf,
+}
+
+/// Locations of the legacy, machine-wide Epic Games Launcher.
 pub fn get_locations() -> Option<EpicPaths> {
     #[cfg(target_family = "unix")]
     {
@@ -15,6 +24,60 @@ pub fn get_locations() -> Option<EpicPaths> {
     #[cfg(target_os = "windows")]
     {
         windows::get_locations()
+    }
+}
+
+pub fn get_new_launcher_locations() -> Option<NewLauncherPaths> {
+    #[cfg(target_family = "unix")]
+    {
+        None
+    }
+    #[cfg(target_os = "windows")]
+    {
+        windows::get_new_launcher_locations()
+    }
+}
+
+/// Gets the executable from a shell open command such as
+/// `"C:\Program Files\Epic\EpicGamesLauncher.exe" %1` or `"C:\...\EpicGamesLauncher.exe" "%1"`.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn exe_from_command(command: &str) -> Option<PathBuf> {
+    let command = command.trim();
+    let exe = match command.strip_prefix('"') {
+        Some(rest) => rest.split('"').next()?,
+        None => command.split(" %").next()?.trim(),
+    };
+    (!exe.is_empty()).then(|| PathBuf::from(exe))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::exe_from_command;
+    use std::path::PathBuf;
+
+    #[test]
+    fn parses_launcher_commands() {
+        assert_eq!(
+            exe_from_command(
+                r#""C:\Program Files (x86)\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe" %1"#
+            ),
+            Some(PathBuf::from(
+                r"C:\Program Files (x86)\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe"
+            ))
+        );
+        assert_eq!(
+            exe_from_command(
+                r#""C:\Users\Player\AppData\Local\Epic Games\Launcher\EpicGamesLauncher.exe" "%1""#
+            ),
+            Some(PathBuf::from(
+                r"C:\Users\Player\AppData\Local\Epic Games\Launcher\EpicGamesLauncher.exe"
+            ))
+        );
+        assert_eq!(
+            exe_from_command(r"C:\Epic\EpicGamesLauncher.exe %1"),
+            Some(PathBuf::from(r"C:\Epic\EpicGamesLauncher.exe"))
+        );
+        assert_eq!(exe_from_command(""), None);
     }
 }
 
@@ -83,7 +146,7 @@ mod unix {
 
 #[cfg(target_os = "windows")]
 mod windows {
-    use super::EpicPaths;
+    use super::{exe_from_command, EpicPaths, NewLauncherPaths};
     use std::{
         env,
         path::{Path, PathBuf},
@@ -125,16 +188,46 @@ mod windows {
         use winreg::enums::*;
         use winreg::RegKey;
 
-        RegKey::predef(HKEY_LOCAL_MACHINE)
-            .open_subkey("SOFTWARE\\Classes\\com.epicgames.launcher\\shell\\open\\command")
+        launcher_from_protocol_handler(RegKey::predef(HKEY_LOCAL_MACHINE))
+    }
+
+    /// The `com.epicgames.launcher://` handler under `<root>\SOFTWARE\Classes`.
+    fn launcher_from_protocol_handler(root: winreg::RegKey) -> Option<PathBuf> {
+        root.open_subkey("SOFTWARE\\Classes\\com.epicgames.launcher\\shell\\open\\command")
             .ok()
             .and_then(|launcher| launcher.get_value("").ok())
-            .and_then(|value: String| {
-                value
-                    .get(1..value.len() - 4)
-                    .map(|path| Path::new(path).to_path_buf())
-            })
+            .and_then(|value: String| exe_from_command(&value))
             .filter(|path| path.exists())
+    }
+
+    fn local_app_data() -> Option<PathBuf> {
+        env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    }
+
+    /// The new launcher is installed per user and registers its protocol handler under HKCU.
+    pub fn get_new_launcher_locations() -> Option<NewLauncherPaths> {
+        use winreg::enums::*;
+        use winreg::RegKey;
+
+        let local_app_data = local_app_data()?;
+        let data_dir = local_app_data.join("com.epicgames.eglv2");
+        if !data_dir.exists() {
+            return None;
+        }
+        let launcher_path = launcher_from_protocol_handler(RegKey::predef(HKEY_CURRENT_USER))
+            .or_else(|| {
+                Some(
+                    local_app_data
+                        .join("Epic Games")
+                        .join("Launcher")
+                        .join("EpicGamesLauncher.exe"),
+                )
+                .filter(|path| path.exists())
+            })?;
+        Some(NewLauncherPaths {
+            launcher_path,
+            data_dir,
+        })
     }
 
     fn guess_default_manifest_location() -> PathBuf {
